@@ -1,8 +1,6 @@
-import json
-import time
 import unittest
 from decimal import Decimal
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from Tiptabs.ForexConfig import ForexConfig
 from Tiptabs.ForexErrors import InvalidForexRate, ProviderUnavailable
@@ -26,7 +24,6 @@ class FrankfurterProviderTests(unittest.TestCase):
     def setUp(self):
         self.config = ForexConfig(
             frankfurter_endpoint="https://api.frankfurter.dev/v2/",
-            pairs=("EUR-USD", "USD-JPY"),
             refresh_seconds=300,
             freshness_seconds=300,
         )
@@ -105,7 +102,7 @@ class FrankfurterProviderTests(unittest.TestCase):
         self.assertFalse(result)
         self.assertIsInstance(self.provider.last_error, ProviderUnavailable)
 
-    def test_full_table_includes_currency_outside_legacy_pair_config(self):
+    def test_full_table_includes_all_returned_currencies(self):
         self.http_client.get.return_value = FakeResponse([
             {"base": "EUR", "quote": "GBP", "rate": 0.872, "date": "2024-01-15"}
         ])
@@ -156,23 +153,9 @@ class FrankfurterProviderTests(unittest.TestCase):
 
         self.assertEqual(len(self.rates), 0)
 
-    def test_request_exception_on_first_pair_continues_to_second(self):
-        """When first pair request fails, second pair should still be attempted."""
-        call_count = [0]
-
-        def side_effect(*args, **kwargs):
-            call_count[0] += 1
-            if call_count[0] == 1:
-                raise Exception("Connection timeout")
-            return FakeResponse([
-                {"base": "USD", "quote": "JPY", "rate": 150.0, "date": "2024-01-15"}
-            ])
-
-        self.http_client.get.side_effect = side_effect
-
+    def test_request_exception_reports_provider_unavailable(self):
+        self.http_client.get.side_effect = Exception("Connection timeout")
         result = self.provider._fetch_rates()
-
-        # First pair fails, second succeeds
         self.assertFalse(result)
         self.assertIsInstance(self.provider.last_error, ProviderUnavailable)
 

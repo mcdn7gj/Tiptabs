@@ -40,9 +40,14 @@ env/
 .env
 node_modules/
 Tiptabs/Angular/TiptabsJS/dist/
+Tiptabs/static/index.html
+Tiptabs/static/assets/
 
 AGENTS.md
 .github/skills
 .specify/
 specs/
 docs/
+!docs/
+docs/*
+!docs/deployment-runtime-plan.md

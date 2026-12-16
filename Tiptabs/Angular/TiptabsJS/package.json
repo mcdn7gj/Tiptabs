@@ -3,6 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": {"build": "vite build"},
-  "dependencies": {"antd": "^5.27.6", "lucide-react": "^0.468.0", "react": "^18.3.1", "react-dom": "^18.3.1", "vite": "^6.4.1"}
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "antd": "^5.27.6",
+    "country-to-currency": "^3.0.2",
+    "flag-icons": "^7.8.0",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^6.4.1"
+  }
 }

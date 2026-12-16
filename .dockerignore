@@ -6,6 +6,8 @@
 *.pyc
 **/node_modules
 **/dist
+Tiptabs/static/index.html
+Tiptabs/static/assets
 .env
 README.md
 LICENSE

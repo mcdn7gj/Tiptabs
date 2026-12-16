@@ -3,6 +3,8 @@
 import logging
 import os
 from pathlib import Path
+import subprocess
+from importlib.metadata import PackageNotFoundError, version as package_version
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, make_response, render_template, request, send_from_directory
@@ -15,14 +17,43 @@ from Tiptabs.FrankfurterProvider import FrankfurterProvider
 from Tiptabs.Tiptabs import Tiptabs
 
 
+try:
+    APP_VERSION = package_version("tiptabs")
+except PackageNotFoundError:
+    APP_VERSION = "1.0.0"
+
+
+def _build_commit():
+    configured_commit = os.getenv("APP_COMMIT")
+    if configured_commit:
+        return configured_commit[:12]
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--short=12", "HEAD"],
+            cwd=Path(__file__).resolve().parent.parent,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        return result.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
 def create_app(forex_service, tiptabs_core=None, rates=None):
     app = Flask(__name__, static_folder="static", static_url_path="/static")
     tiptabs_core = tiptabs_core or Tiptabs("EUR", forex_service=forex_service)
     rates = sorted(rates or _available_currencies(forex_service))
+    build_commit = _build_commit()
 
     @app.get("/health")
     def health():
         return jsonify({"status": "healthy", "service": "Tiptabs"})
+
+    @app.get("/api/build-info")
+    def build_info():
+        return jsonify({"version": APP_VERSION, "commit": build_commit})
 
     @app.get("/api/currencies")
     def currencies():

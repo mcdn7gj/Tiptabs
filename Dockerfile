@@ -6,6 +6,8 @@ COPY Tiptabs/Angular/TiptabsJS/ ./
 RUN npm run build
 
 FROM python:3.11-slim
+ARG APP_COMMIT=unknown
+ENV APP_COMMIT=${APP_COMMIT}
 LABEL name="tiptabs" description="Currency reference rate converter"
 WORKDIR /app
 COPY . .

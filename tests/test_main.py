@@ -23,6 +23,13 @@ class MainRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["status"], "healthy")
 
+    def test_build_info_api_includes_version_and_commit(self):
+        response = self.client.get("/api/build-info")
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertTrue(payload["version"])
+        self.assertTrue(payload["commit"])
+
     def test_home_get_renders_converter(self):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
@@ -127,7 +134,6 @@ class MainHelperTests(unittest.TestCase):
     def test_main_creates_app_and_runs(self, mock_refresh, mock_provider, mock_tiptabs, mock_service, mock_cache, mock_config, mock_load_dotenv):
         # Setup mocks
         mock_config_instance = MagicMock()
-        mock_config_instance.pairs = ("EUR-USD", "USD-JPY")
         mock_config_instance.refresh_seconds = 300
         mock_config_instance.freshness_seconds = 300
         mock_config.from_env.return_value = mock_config_instance
@@ -164,7 +170,6 @@ class MainHelperTests(unittest.TestCase):
     def test_main_function(self, mock_getenv, mock_refresh, mock_provider, mock_tiptabs, mock_service, mock_cache, mock_config, mock_load_dotenv, mock_create_app):
         # Setup mocks
         mock_config_instance = MagicMock()
-        mock_config_instance.pairs = ("EUR-USD", "USD-JPY")
         mock_config_instance.refresh_seconds = 300
         mock_config_instance.freshness_seconds = 300
         mock_config.from_env.return_value = mock_config_instance
