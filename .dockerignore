@@ -4,5 +4,8 @@
 .gitignore
 .git
 *.pyc
+**/node_modules
+**/dist
+.env
 README.md
 LICENSE

@@ -1,129 +1,120 @@
 #!/usr/bin/env python3
 
-import os
-import sys
 import logging
-import requests
+import os
 from pathlib import Path
-from Tiptabs.Tiptabs import *
+
 from dotenv import load_dotenv
-from Tiptabs.TiptabsDB import *
-from Tiptabs.PhoneVerifier import *
-from os.path import dirname, abspath
-from Tiptabs.DictionaryBuilder import *
-from flask import Flask, render_template, request, jsonify, make_response
+from flask import Flask, jsonify, make_response, render_template, request, send_from_directory
 
-def main():
-    """
-    main() - Main class for Tiptabs. The Flask web application is created in this file.
-    Additionally, this file handles the creation of the dictionary of currencies.
-    """
-    
-    logging.basicConfig(level=logging.DEBUG)
-    logger = logging.getLogger(__name__)
+from Tiptabs.ForexCache import ForexCache
+from Tiptabs.ForexConfig import ForexConfig
+from Tiptabs.ForexRefresh import ForexRefresh
+from Tiptabs.ForexService import ForexService
+from Tiptabs.FrankfurterProvider import FrankfurterProvider
+from Tiptabs.Tiptabs import Tiptabs
 
-    env_path = str(Path(dirname(dirname(abspath(__file__)))) / '.env')
-    logger.debug("Loading .env file from: {!s}".format(env_path))    
-    load_dotenv(dotenv_path=env_path)
 
-# APP_PORT = int(os.getenv("APP_PORT"))
-#     logger.debug("Chosen port for application: {!s}".format(str(APP_PORT)))
+def create_app(forex_service, tiptabs_core=None, rates=None):
+    app = Flask(__name__, static_folder="static", static_url_path="/static")
+    tiptabs_core = tiptabs_core or Tiptabs("EUR", forex_service=forex_service)
+    rates = sorted(rates or _available_currencies(forex_service))
 
-#     APP_ADDRESS = str(os.getenv("APP_HOST"))
-#     logger.debug("Chosen address for application: {!s}".format(APP_ADDRESS))
-
-#     phone_verifier = PhoneVerifier(str(os.getenv("SMS_FORMAT")), str(os.getenv("SMS_COUNTRY_CODE")), str(os.getenv("SMS_URL")), str(os.getenv("SMS_KEY")))
-
-#     logger.debug("Rates Service being requested from: {!s}".format(str(os.getenv("RATES_URL"))))
-
-    dictionary_builder = DictionaryBuilder()
-#     logger.debug("DictionaryBuilder created.")
-
-#     logger.info("Check availability of Rates API. ({!s})".format(str(os.getenv("RATES_URL"))))
-    exec_rates = dictionary_builder.request_rates(str(os.getenv("RATES_URL")), str(os.getenv("RATES_KEY")), str(os.getenv("RATES_FORMAT")))
-
-    if not exec_rates[0]:
-        logger.info(str(exec_rates[1]))
-        FROM_ADDRESS = str(os.getenv("FROM_ADDRESS"))
-        TO_ADDRESS = str(os.getenv("TO_ADDRESS"))
-        GMAIL_PW = str(os.getenv("GMAIL_PW"))
-        dictionary_builder.send_error_message(FROM_ADDRESS, TO_ADDRESS, GMAIL_PW)
-    #return make_response(jsonify({'False': 'Rates service not available.'}))
-
-    populate_dictionary_result = dictionary_builder.get_rates(exec_rates[0], exec_rates[1])
-
-    tiptabs_core = Tiptabs(str(os.getenv("STARTING_RATE")), dictionary_builder)
-#     logger.info("Initialize Tiptabs core with base rate: {!s} ...".format(str(os.getenv("STARTING_RATE"))))
-    
-    rates = list(dictionary_builder.currencies.keys())
-#     logger.info("-- {!s} conversion rates succesfully recieved!".format(len(rates)))
-
-    rates.sort()
-#     logger.info("-- Sorting {!s} rates in alphanumeric order ...".format(len(rates)))
-
-#     logger.info(" Initializing Flask application ...")
-
-#     @app.route('/result', methods=['POST'])
-#     def send_sms(desired_number):        
-#         valid_number = phone_verifier.verifyPhone(desired_number)        
-#         if valid_number:
-#             phone_verifier.send_sms_to_number(desired_number)
-
-#     @app.route('/fixer_status', methods=['GET'])
-#     def get_fixer_status():
-#         fxr_resp = [False, "Fixer.io is not available."]
-#         if request.method == 'GET':
-#             if exec_rates:
-#                 fxr_resp = [exec_rates, "Fixer.io is available for use."]
-#         return render_template("fixer_status.html", resp=fxr_resp[0], result=fxr_resp[1])
-
-#     @app.route('/feedback', methods=['GET', 'POST'])
-#     def send_feedback():
-#         return render_template("feedback.html")
-
-#     @app.errorhandler(404)
-#     def no_page_found(e):
-#         return render_template('error_404.html')
-
-    app = Flask(__name__)
-    
-    @app.route('/health', methods=['GET'])
+    @app.get("/health")
     def health():
-        """Health check endpoint"""
-        return jsonify({'status': 'healthy', 'service': 'Tiptabs'}), 200
-    
-    @app.route('/', methods=['GET', 'POST', 'PUT'])
+        return jsonify({"status": "healthy", "service": "Tiptabs"})
+
+    @app.get("/api/currencies")
+    def currencies():
+        available = sorted(_available_currencies(forex_service))
+        if not available:
+            return jsonify({"error": "Rates are not available yet"}), 503
+        return jsonify({"currencies": available})
+
+    @app.get("/api/rates")
+    def latest_rates():
+        base = request.args.get("base", "EUR").upper()
+        pairs = forex_service.available_pairs()
+        currencies = sorted(_available_currencies(forex_service))
+        if not currencies:
+            return jsonify({"error": "Rates are not available yet"}), 503
+        if base not in currencies:
+            return jsonify({"error": "Unsupported currency", "code": base}), 400
+        values = {}
+        dates = [getattr(rate, "rate_date", None) for rate in forex_service.cache.values()]
+        dates = [value for value in dates if value]
+        stale = False
+        for quote in currencies:
+            if quote == base:
+                values[quote] = "1"
+                continue
+            try:
+                result = forex_service.get_rate(base, quote)
+                values[quote] = str(result.rate)
+                stale = stale or (forex_service.freshness_seconds is not None and result.age.total_seconds() > forex_service.freshness_seconds)
+            except Exception:
+                continue
+        if len(values) <= 1:
+            return jsonify({"error": "Rates for this base currency are unavailable"}), 503
+        return jsonify({"base": base, "rates": values, "date": min(dates) if dates else None, "stale": stale})
+
+    @app.route("/", methods=["GET", "POST", "PUT"])
     def home():
-        if request.method == 'GET':
+        if request.method == "GET":
+            if (Path(app.static_folder) / "index.html").exists():
+                return send_from_directory(app.static_folder, "index.html")
             return render_template("app.html", rates=rates)
-        elif request.method == 'POST':
-            post_form_resp = [False, "ERROR: Request form was invalid/empty."]
-            if request.form:
-                base = str(request.form['base_currency'])
-                check_avail_base = dictionary_builder.check_available_bases(base)
-                if not check_avail_base:
-                    base_not_avail_resp = 'ERROR: Chosen base "{!s}" is not available.'.format(base)
-                    return jsonify({str(False): str(base_not_avail_resp)})
-                
-                total_bill_amount = str(request.form['bill_amount'])
-                total_tip_percentage = str(request.form['tip_percentage'])
-                total_desr_currency = str(request.form['converted_currency'])
-
-                # Set the internal base to desired rate.
-                # set_base_result = tiptabs_core.set_base(total_base_currency)
-
-                check_desr_currency = dictionary_builder.check_available_bases(total_desr_currency)
-                post_form_resp = tiptabs_core.calculate_total(total_bill_amount, total_tip_percentage, total_desr_currency)
-                return jsonify({str(post_form_resp[0]): str(post_form_resp[1])})
-
+        if request.method == "POST" and request.form:
+            base = str(request.form.get("base_currency", ""))
+            if not tiptabs_core.set_base(base)[0]:
+                return jsonify({"False": 'ERROR: Chosen base "{0}" is not available.'.format(base)})
+            result = tiptabs_core.calculate_total(
+                request.form.get("bill_amount"), request.form.get("tip_percentage"),
+                request.form.get("converted_currency"),
+            )
+            return jsonify({str(result[0]): str(result[1])})
+        if request.method == "POST":
+            return jsonify({"False": "ERROR: Request form was invalid/empty."})
+        return "", 200
 
     @app.errorhandler(404)
-    def no_page_found(e):
-        return make_response(jsonify({'ERROR': 'Not Found.'}), 404)
+    def no_page_found(error):
+        return make_response(jsonify({"ERROR": "Not Found."}), 404)
+
+    return app
 
 
-    app.run(host='0.0.0.0', port=5000)
+def _available_currencies(forex_service):
+    currencies = set()
+    for key in forex_service.available_pairs():
+        currencies.update(key.split("/"))
+    return currencies
 
 
-if __name__ == '__main__':
+def _configured_currencies(provider_pairs):
+    currencies = set()
+    for pair in provider_pairs:
+        currencies.update(pair.replace("/", "-").split("-"))
+    return currencies
+
+
+def main():
+    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
+    root = Path(__file__).resolve().parent.parent
+    load_dotenv(root / ".env")
+    config = ForexConfig.from_env()
+    cache = ForexCache()
+    service = ForexService(cache, freshness_seconds=config.freshness_seconds)
+    tiptabs_core = Tiptabs(config.base_currency, forex_service=service)
+    provider = FrankfurterProvider(config, cache.put)
+    refresh = ForexRefresh(provider, service, config.refresh_seconds)
+    refresh.start()
+    app = create_app(service, tiptabs_core=tiptabs_core)
+    try:
+        app.run(host=os.getenv("APP_HOST", "0.0.0.0"), port=int(os.getenv("APP_PORT", "5000")))
+    finally:
+        refresh.stop()
+
+
+if __name__ == "__main__":
     main()

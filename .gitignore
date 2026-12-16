@@ -37,3 +37,12 @@ Temporary Items
 */__pycache__/
 *.egg-info*
 env/
+.env
+node_modules/
+Tiptabs/Angular/TiptabsJS/dist/
+
+AGENTS.md
+.github/skills
+.specify/
+specs/
+docs/

@@ -7,7 +7,7 @@ env:
 
 # Build the docker image
 docker:
-    docker build --tag tiptabs-app:3.9.0 .
+	docker build --tag tiptabs-app:3.9.0 .
 
 # Install the project
 install:
@@ -18,9 +18,19 @@ devel:
 	pip install -e .
 
 test:
-	make -C tests test
+	python -m unittest discover -s tests -p 'test_*.py'
+
+# Run tests with coverage
+coverage:
+	python -m coverage run -m unittest discover -s tests -p 'test_*.py'
+	python -m coverage report --fail-under=90
+
+# Run tests with coverage and generate HTML report
+coverage-html:
+	python -m coverage run -m unittest discover -s tests -p 'test_*.py'
+	python -m coverage html -d htmlcov
 
 clean:
 	find ./tests/__pycache__ -type f -name '*.pyc' -exec /bin/rm {} \;
 
-.PHONY: env docker install devel test
+.PHONY: env docker install devel test coverage coverage-html coverage-check clean
